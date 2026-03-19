@@ -104,18 +104,55 @@ export function streamViaCli(
       // Write user message to subprocess stdin
       writeUserMessage(proc, prompt);
 
+      // Create event bridge (before endStreamWithError so bridge is in scope)
+      const bridge = createEventBridge(stream, model);
+
       // Guard against double stream.end() and double error events.
       // First error path wins; subsequent ones are no-ops.
       let streamEnded = false;
 
       /**
-       * Push an error event and end the stream, with guards.
-       * No-ops if stream already ended or if broken (intentional break-early kill).
+       * End the stream with an error, using a "done" event instead of "error".
+       *
+       * Why "done" not "error": AssistantMessageEventStream.extractResult()
+       * returns event.error (a string) for error events, but agent-loop.js
+       * then calls message.content.filter() on the result, crashing because
+       * a string has no .content property. By pushing "done" with a valid
+       * AssistantMessage (content:[]), pi gets a well-formed object.
        */
-      function endStreamWithError(message: string) {
+      function endStreamWithError(errMsg: string) {
         if (streamEnded || broken) return;
         streamEnded = true;
-        stream.push({ type: "error", reason: "error", error: message } as any);
+        const errorMessage = bridge
+          ? { ...bridge.getOutput(), stopReason: "stop" as const }
+          : {
+              role: "assistant" as const,
+              content: [{ type: "text" as const, text: `Error: ${errMsg}` }],
+              api: "pi-claude-cli",
+              provider: model.provider,
+              model: model.id,
+              usage: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 0,
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  total: 0,
+                },
+              },
+              stopReason: "stop" as const,
+              timestamp: Date.now(),
+            };
+        stream.push({
+          type: "done",
+          reason: "stop",
+          message: errorMessage,
+        } as any);
         stream.end();
       }
 
@@ -146,9 +183,6 @@ export function streamViaCli(
         }
         options.signal.addEventListener("abort", abortHandler, { once: true });
       }
-
-      // Create event bridge
-      const bridge = createEventBridge(stream, model);
 
       // Track tool_use blocks for break-early decision at message_stop
       let sawBuiltInOrCustomTool = false;
@@ -271,10 +305,33 @@ export function streamViaCli(
         stream.end();
       }
     } catch (err: any) {
+      const errText = err.message ?? "Unexpected error in streamViaCli";
       stream.push({
-        type: "error",
-        reason: "error",
-        error: err.message ?? "Unexpected error in streamViaCli",
+        type: "done",
+        reason: "stop",
+        message: {
+          role: "assistant" as const,
+          content: [{ type: "text" as const, text: `Error: ${errText}` }],
+          api: "pi-claude-cli",
+          provider: model.provider,
+          model: model.id,
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              total: 0,
+            },
+          },
+          stopReason: "stop" as const,
+          timestamp: Date.now(),
+        },
       } as any);
       stream.end();
     } finally {

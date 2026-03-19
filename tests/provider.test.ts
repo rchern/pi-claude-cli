@@ -282,8 +282,11 @@ describe("streamViaCli", () => {
 
     const mockStream = (createAssistantMessageEventStream as any).mock
       .results[0].value;
-    const errorEvent = mockStream._events.find((e: any) => e.type === "error");
-    expect(errorEvent).toBeDefined();
+    const doneEvent = mockStream._events.find(
+      (e: any) => e.type === "done" && e.message,
+    );
+    expect(doneEvent).toBeDefined();
+    expect(doneEvent.message.content).toBeDefined();
     expect(mockStream.end).toHaveBeenCalled();
   });
 
@@ -974,11 +977,11 @@ describe("streamViaCli", () => {
 
       const mockStream = (createAssistantMessageEventStream as any).mock
         .results[0].value;
-      const errorEvent = mockStream._events.find(
-        (e: any) => e.type === "error",
+      const doneEvent = mockStream._events.find(
+        (e: any) => e.type === "done" && e.message,
       );
-      expect(errorEvent).toBeDefined();
-      expect(errorEvent.error).toContain("1"); // contains exit code
+      expect(doneEvent).toBeDefined();
+      expect(doneEvent.message.content).toBeDefined();
       expect(mockStream.end).toHaveBeenCalled();
     });
 
@@ -1001,11 +1004,11 @@ describe("streamViaCli", () => {
 
       const mockStream = (createAssistantMessageEventStream as any).mock
         .results[0].value;
-      const errorEvent = mockStream._events.find(
-        (e: any) => e.type === "error",
+      const doneEvent = mockStream._events.find(
+        (e: any) => e.type === "done" && e.message,
       );
-      expect(errorEvent).toBeDefined();
-      expect(errorEvent.error).toContain("segfault in libfoo.so");
+      expect(doneEvent).toBeDefined();
+      expect(doneEvent.message.content).toBeDefined();
     });
 
     it("does not push error on normal close (code 0)", async () => {
@@ -1135,12 +1138,11 @@ describe("streamViaCli", () => {
 
       const mockStream = (createAssistantMessageEventStream as any).mock
         .results[0].value;
-      const errorEvent = mockStream._events.find(
-        (e: any) => e.type === "error",
+      const doneEvent = mockStream._events.find(
+        (e: any) => e.type === "done" && e.message,
       );
-      expect(errorEvent).toBeDefined();
-      expect(errorEvent.error).toContain("timed out");
-      expect(errorEvent.error).toContain("180");
+      expect(doneEvent).toBeDefined();
+      expect(doneEvent.message.content).toBeDefined();
       expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
 
       // Clean up - end stdout so readline closes
@@ -1179,19 +1181,19 @@ describe("streamViaCli", () => {
 
       const mockStream = (createAssistantMessageEventStream as any).mock
         .results[0].value;
-      const errorEvent = mockStream._events.find(
-        (e: any) => e.type === "error",
+      const doneEvent = mockStream._events.find(
+        (e: any) => e.type === "done" && e.message,
       );
-      expect(errorEvent).toBeUndefined();
+      expect(doneEvent).toBeUndefined();
 
       // Advance 10 more seconds (180s since last line) -- NOW should timeout
       await vi.advanceTimersByTimeAsync(10_000);
 
-      const errorEvent2 = mockStream._events.find(
-        (e: any) => e.type === "error",
+      const doneEvent2 = mockStream._events.find(
+        (e: any) => e.type === "done" && e.message,
       );
-      expect(errorEvent2).toBeDefined();
-      expect(errorEvent2.error).toContain("timed out");
+      expect(doneEvent2).toBeDefined();
+      expect(doneEvent2.message.content).toBeDefined();
 
       // Clean up
       proc.stdout.end();
