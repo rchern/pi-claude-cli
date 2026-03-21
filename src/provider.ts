@@ -141,31 +141,14 @@ export function streamViaCli(
       function endStreamWithError(errMsg: string) {
         if (streamEnded || broken) return;
         streamEnded = true;
-        const errorMessage = bridge
-          ? { ...bridge.getOutput(), stopReason: "stop" as const }
-          : {
-              role: "assistant" as const,
-              content: [{ type: "text" as const, text: `Error: ${errMsg}` }],
-              api: "pi-claude-cli",
-              provider: model.provider,
-              model: model.id,
-              usage: {
-                input: 0,
-                output: 0,
-                cacheRead: 0,
-                cacheWrite: 0,
-                totalTokens: 0,
-                cost: {
-                  input: 0,
-                  output: 0,
-                  cacheRead: 0,
-                  cacheWrite: 0,
-                  total: 0,
-                },
-              },
-              stopReason: "stop" as const,
-              timestamp: Date.now(),
-            };
+        const output = bridge.getOutput();
+        const errorMessage = {
+          ...output,
+          content: output.content?.length
+            ? output.content
+            : [{ type: "text" as const, text: `Error: ${errMsg}` }],
+          stopReason: "stop" as const,
+        };
         stream.push({
           type: "done",
           reason: "stop",
@@ -323,33 +306,10 @@ export function streamViaCli(
         stream.end();
       }
     } catch (err: any) {
-      const errText = err.message ?? "Unexpected error in streamViaCli";
       stream.push({
-        type: "done",
-        reason: "stop",
-        message: {
-          role: "assistant" as const,
-          content: [{ type: "text" as const, text: `Error: ${errText}` }],
-          api: "pi-claude-cli",
-          provider: model.provider,
-          model: model.id,
-          usage: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-              total: 0,
-            },
-          },
-          stopReason: "stop" as const,
-          timestamp: Date.now(),
-        },
+        type: "error",
+        reason: "error",
+        error: err.message ?? "Unexpected error in streamViaCli",
       } as any);
       stream.end();
     } finally {

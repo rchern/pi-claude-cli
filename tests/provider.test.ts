@@ -956,6 +956,31 @@ describe("streamViaCli", () => {
   });
 
   describe("subprocess error handling", () => {
+    it("pushes done event when subprocess emits error (e.g. spawn failure)", async () => {
+      const model = mockModels[0] as any;
+      const context = {
+        messages: [{ role: "user", content: "Hello" }],
+      };
+
+      streamViaCli(model, context);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const proc = (spawn as any).mock.results[0].value;
+
+      // Emit process error (e.g. ENOENT from failed spawn)
+      proc.emit("error", new Error("spawn ENOENT"));
+      proc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
+
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
+      const doneEvent = mockStream._events.find(
+        (e: any) => e.type === "done" && e.message,
+      );
+      expect(doneEvent).toBeDefined();
+      expect(doneEvent.message.content).toBeDefined();
+      expect(mockStream.end).toHaveBeenCalled();
+    });
+
     it("pushes error event when subprocess crashes with non-zero exit code", async () => {
       const model = mockModels[0] as any;
       const context = {
