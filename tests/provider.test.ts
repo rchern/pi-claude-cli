@@ -53,22 +53,23 @@ const mockModels = [
   },
 ];
 
+const { MockAssistantMessageEventStream } = vi.hoisted(() => {
+  const MockAssistantMessageEventStream: any = vi.fn(function (this: any) {
+    const events: any[] = [];
+    this.push = vi.fn((event: any) => events.push(event));
+    this.end = vi.fn();
+    this._events = events;
+  });
+  return { MockAssistantMessageEventStream };
+});
+
 vi.mock("@mariozechner/pi-ai", () => ({
   getModels: vi.fn(() => mockModels),
-  createAssistantMessageEventStream: vi.fn(() => {
-    const events: any[] = [];
-    const stream = {
-      push: vi.fn((event: any) => events.push(event)),
-      end: vi.fn(),
-      _events: events,
-    };
-    return stream;
-  }),
+  AssistantMessageEventStream: MockAssistantMessageEventStream,
   calculateCost: vi.fn(),
 }));
 
 import spawn from "cross-spawn";
-import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
 import { streamViaCli } from "../src/provider";
 
 describe("provider registration (default export)", () => {
@@ -247,8 +248,7 @@ describe("streamViaCli", () => {
     await vi.advanceTimersByTimeAsync(100);
 
     // The stream should have received events from the event bridge
-    const mockStream = (createAssistantMessageEventStream as any).mock
-      .results[0].value;
+    const mockStream = MockAssistantMessageEventStream.mock.instances[0];
     const events = mockStream._events;
 
     // Verify we got the expected event types
@@ -280,8 +280,7 @@ describe("streamViaCli", () => {
     proc.stdout.end();
     await vi.advanceTimersByTimeAsync(100);
 
-    const mockStream = (createAssistantMessageEventStream as any).mock
-      .results[0].value;
+    const mockStream = MockAssistantMessageEventStream.mock.instances[0];
     const doneEvent = mockStream._events.find(
       (e: any) => e.type === "done" && e.message,
     );
@@ -556,8 +555,7 @@ describe("streamViaCli", () => {
     await vi.advanceTimersByTimeAsync(100);
 
     // Verify the stream still received text events after the control_request
-    const mockStream = (createAssistantMessageEventStream as any).mock
-      .results[0].value;
+    const mockStream = MockAssistantMessageEventStream.mock.instances[0];
     const events = mockStream._events;
     const eventTypes = events.map((e: any) => e.type);
     expect(eventTypes).toContain("text_start");
@@ -664,8 +662,7 @@ describe("streamViaCli", () => {
       expect(proc.kill).toHaveBeenCalledWith("SIGKILL");
 
       // Verify the stream received a done event (from event bridge handleMessageStop)
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const events = mockStream._events;
       const eventTypes = events.map((e: any) => e.type);
       expect(eventTypes).toContain("done");
@@ -975,8 +972,7 @@ describe("streamViaCli", () => {
       proc.stdout.end();
       await vi.advanceTimersByTimeAsync(100);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find(
         (e: any) => e.type === "done" && e.message,
       );
@@ -1002,8 +998,7 @@ describe("streamViaCli", () => {
       proc.stdout.end();
       await vi.advanceTimersByTimeAsync(100);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find(
         (e: any) => e.type === "done" && e.message,
       );
@@ -1044,8 +1039,7 @@ describe("streamViaCli", () => {
       proc.stdout.end();
       await vi.advanceTimersByTimeAsync(100);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const errorEvent = mockStream._events.find(
         (e: any) => e.type === "error",
       );
@@ -1112,8 +1106,7 @@ describe("streamViaCli", () => {
       proc.stdout.end();
       await vi.advanceTimersByTimeAsync(100);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       // Should have done event but no error event
       const eventTypes = mockStream._events.map((e: any) => e.type);
       expect(eventTypes).toContain("done");
@@ -1136,8 +1129,7 @@ describe("streamViaCli", () => {
       // Advance timers by 180 seconds without writing to stdout
       await vi.advanceTimersByTimeAsync(180_000);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find(
         (e: any) => e.type === "done" && e.message,
       );
@@ -1179,8 +1171,7 @@ describe("streamViaCli", () => {
       // Advance another 170s (340s total, 170s since last line) -- should NOT timeout
       await vi.advanceTimersByTimeAsync(170_000);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find(
         (e: any) => e.type === "done" && e.message,
       );
@@ -1235,8 +1226,7 @@ describe("streamViaCli", () => {
       // Advance past 180s -- should NOT timeout since result was received
       await vi.advanceTimersByTimeAsync(180_000);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const errorEvents = mockStream._events.filter(
         (e: any) => e.type === "error",
       );
@@ -1413,8 +1403,7 @@ describe("streamViaCli", () => {
       // Advance past cleanup
       vi.advanceTimersByTime(500);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find((e: any) => e.type === "done");
       expect(doneEvent).toBeDefined();
       // Reason should be overridden to "stop" (not "toolUse")
@@ -1489,8 +1478,7 @@ describe("streamViaCli", () => {
       // Break-early kills and closes readline
       await vi.advanceTimersByTimeAsync(100);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find((e: any) => e.type === "done");
       expect(doneEvent).toBeDefined();
       expect(doneEvent.reason).toBe("toolUse");
@@ -1545,8 +1533,7 @@ describe("streamViaCli", () => {
 
       vi.advanceTimersByTime(500);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find((e: any) => e.type === "done");
       expect(doneEvent).toBeDefined();
       // Should not crash — stopReason should be "stop" (end_turn maps to stop)
@@ -1614,12 +1601,125 @@ describe("streamViaCli", () => {
 
       vi.advanceTimersByTime(500);
 
-      const mockStream = (createAssistantMessageEventStream as any).mock
-        .results[0].value;
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
       const doneEvent = mockStream._events.find((e: any) => e.type === "done");
       expect(doneEvent).toBeDefined();
       expect(doneEvent.reason).toBe("length");
       expect(doneEvent.message.stopReason).toBe("length");
+    });
+  });
+
+  describe("session resume via options.sessionId", () => {
+    it("passes --resume when sessionId option is provided on subsequent turn", async () => {
+      const model = mockModels[0] as any;
+      const context = {
+        messages: [
+          { role: "user", content: "Hello" },
+          { role: "assistant", content: "Hi" },
+          { role: "user", content: "Follow-up" },
+        ],
+      };
+
+      streamViaCli(model, context, { sessionId: "sess-abc-123" } as any);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const args = (spawn as any).mock.calls[0][1] as string[];
+      expect(args).toContain("--resume");
+      const idx = args.indexOf("--resume");
+      expect(args[idx + 1]).toBe("sess-abc-123");
+
+      // Clean up
+      const proc = (spawn as any).mock.results[0].value;
+      proc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    it("passes --session-id on first turn when sessionId provided", async () => {
+      const model = mockModels[0] as any;
+      const context = {
+        messages: [{ role: "user", content: "Hello" }],
+      };
+
+      streamViaCli(model, context, { sessionId: "sess-new" } as any);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const args = (spawn as any).mock.calls[0][1] as string[];
+      expect(args).not.toContain("--resume");
+      expect(args).toContain("--session-id");
+      const idx = args.indexOf("--session-id");
+      expect(args[idx + 1]).toBe("sess-new");
+
+      // Clean up
+      const proc = (spawn as any).mock.results[0].value;
+      proc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    it("does not pass --resume or --session-id when no sessionId option", async () => {
+      const model = mockModels[0] as any;
+      const context = {
+        messages: [{ role: "user", content: "Hello" }],
+      };
+
+      streamViaCli(model, context);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const args = (spawn as any).mock.calls[0][1] as string[];
+      expect(args).not.toContain("--resume");
+      expect(args).not.toContain("--session-id");
+
+      // Clean up
+      const proc = (spawn as any).mock.results[0].value;
+      proc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    it("uses buildResumePrompt when sessionId is provided (sends only new content)", async () => {
+      const model = mockModels[0] as any;
+      const context = {
+        messages: [
+          { role: "user", content: "first message" },
+          { role: "assistant", content: "response" },
+          { role: "user", content: "follow-up" },
+        ],
+      };
+
+      streamViaCli(model, context, { sessionId: "sess-resume" } as any);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const proc = (spawn as any).mock.results[0].value;
+      const written = proc.stdin.write.mock.calls[0][0] as string;
+      const parsed = JSON.parse(written.trim());
+      // Should only contain the latest user message, not full history
+      expect(parsed.message.content).toBe("follow-up");
+
+      // Clean up
+      proc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    it("does not pass system prompt when resuming", async () => {
+      const model = mockModels[0] as any;
+      const context = {
+        messages: [
+          { role: "user", content: "Hello" },
+          { role: "assistant", content: "Hi" },
+          { role: "user", content: "follow-up" },
+        ],
+        systemPrompt: "Be helpful",
+      };
+
+      streamViaCli(model, context, { sessionId: "sess-resume" } as any);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const args = (spawn as any).mock.calls[0][1] as string[];
+      expect(args).toContain("--resume");
+      expect(args).not.toContain("--append-system-prompt");
+
+      // Clean up
+      const proc = (spawn as any).mock.results[0].value;
+      proc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
     });
   });
 });
