@@ -46,6 +46,38 @@ import {
 } from "./session-manager.js";
 /** Inactivity timeout: kill subprocess if no stdout for 180 seconds (3 minutes). */
 const INACTIVITY_TIMEOUT_MS = 180_000;
+const CONTEXT_LIMIT_ERROR_PATTERNS = [
+  /prompt is too long/i,
+  /context(?: window| length)?(?: is)? too long/i,
+  /context(?: window| length)?.*(?:exceed|limit|maximum)/i,
+  /(?:prompt|input).*(?:exceed|limit).*(?:token|context)/i,
+  /too many tokens/i,
+];
+
+function trimErrorMessage(message?: string | null): string | undefined {
+  const trimmed = message?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function getContextLimitError(
+  ...messages: Array<string | undefined>
+): string | undefined {
+  for (const message of messages) {
+    const trimmed = trimErrorMessage(message);
+    if (!trimmed) continue;
+
+    const isContextLimit = CONTEXT_LIMIT_ERROR_PATTERNS.some((pattern) =>
+      pattern.test(trimmed),
+    );
+    if (!isContextLimit) continue;
+
+    return /^context too long:/i.test(trimmed)
+      ? trimmed
+      : `Context too long: ${trimmed}`;
+  }
+
+  return undefined;
+}
 
 /** Extended stream options: pi's SimpleStreamOptions plus optional cwd and mcpConfigPath */
 type StreamViaCLiOptions = SimpleStreamOptions & {
@@ -123,6 +155,13 @@ export function streamViaCli(
 
       // Register in global process registry for teardown cleanup
       registerProcess(proc);
+
+      proc.stdin?.on("error", (err: NodeJS.ErrnoException) => {
+        // Claude may close stdin early when it rejects an oversized prompt.
+        // Ignore EPIPE so stdout/result handling can surface the real error.
+        if (err.code === "EPIPE") return;
+        endStreamWithError(err.message);
+      });
 
       // Write user message to subprocess stdin
       writeUserMessage(proc, prompt);
@@ -206,7 +245,11 @@ export function streamViaCli(
       proc.on("error", (err: Error) => {
         if (broken) return; // Break-early killed the process intentionally
         const stderr = getStderr();
-        endStreamWithError(stderr || err.message);
+        endStreamWithError(
+          getContextLimitError(stderr, err.message) ||
+            trimErrorMessage(stderr) ||
+            err.message,
+        );
       });
 
       // Handle subprocess close -- surface crashes with stderr and exit code
@@ -215,9 +258,11 @@ export function streamViaCli(
         if (broken) return; // Break-early kill, expected
         if (code !== 0 && code !== null) {
           const stderr = getStderr();
-          const message = stderr
-            ? `Claude CLI exited with code ${code}: ${stderr.trim()}`
-            : `Claude CLI exited unexpectedly with code ${code}`;
+          const message =
+            getContextLimitError(stderr) ||
+            (stderr
+              ? `Claude CLI exited with code ${code}: ${stderr.trim()}`
+              : `Claude CLI exited unexpectedly with code ${code}`);
           endStreamWithError(message);
         }
       });
@@ -283,9 +328,17 @@ export function streamViaCli(
           if (msg.session_id) {
             setSessionId(sessionKey, msg.session_id);
           }
-          if (msg.subtype === "error") {
+          const cliReportedError = msg.subtype === "error" || msg.is_error;
+          if (cliReportedError) {
             clearSessionId(sessionKey);
-            endStreamWithError(msg.error ?? "Unknown error from Claude CLI");
+            const stderr = getStderr();
+            endStreamWithError(
+              getContextLimitError(msg.error, msg.result, stderr) ||
+                trimErrorMessage(msg.error) ||
+                trimErrorMessage(msg.result) ||
+                trimErrorMessage(stderr) ||
+                "Unknown error from Claude CLI",
+            );
           }
           // For both success and error: clean up the subprocess
           clearTimeout(inactivityTimer);
