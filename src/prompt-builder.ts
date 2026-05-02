@@ -459,7 +459,7 @@ function findFinalUserMessageIndex(messages: any[]): number {
  * Claude Code tool names and key parameters, replacing pi's tool-specific sections.
  *
  * When using --system-prompt to replace Claude Code's default prompt, the LLM
- * sees tool definitions from the API (Read, Write, Edit, Bash, Grep, Glob)
+ * sees tool definitions from the API (Read, Write, Edit, Bash, Grep, Glob, WebFetch, WebSearch)
  * but NOT behavioral guidance about when/how to use them. This replacement
  * section provides that guidance using correct Claude Code tool names and
  * parameter names, so the LLM gets proper usage instructions that match
@@ -473,6 +473,8 @@ Available tools:
 - Bash: Execute bash commands (key param: command)
 - Grep: Search file contents for patterns (key params: pattern, path)
 - Glob: Find files by glob pattern (key params: pattern, path)
+- WebFetch: Fetch content from a URL (key params: url, prompt)
+- WebSearch: Search the web (key params: query, domains)
 
 You also have access to custom project tools registered via MCP.
 
@@ -481,6 +483,7 @@ Guidelines:
 - Use Read to examine files before editing
 - Use Edit for precise changes (old_string must match exactly)
 - Use Write only for new files or complete rewrites
+- Use WebFetch to retrieve content from URLs and WebSearch for web queries
 - When summarizing your actions, output plain text directly - do NOT use Bash to display what you did
 - Be concise in your responses
 - Show file paths clearly when working with files`.trim();
