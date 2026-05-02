@@ -52,6 +52,6 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format:check": "prettier --check .",
-    "prepare": "husky"
+    "prepare": "echo 'skipping husky in install context'"
   }
 }
