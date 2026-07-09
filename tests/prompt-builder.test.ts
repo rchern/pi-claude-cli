@@ -757,7 +757,7 @@ describe("buildSystemPrompt", () => {
     expect(result).toContain("Do things carefully.");
   });
 
-  it("sanitizes .pi references to .claude in AGENTS.md content", async () => {
+  it("preserves .pi references in AGENTS.md content", async () => {
     vi.doMock("node:fs", () => ({
       existsSync: (path: string) => path.endsWith("AGENTS.md"),
       readFileSync: () => "Check ~/.pi/config and .pi/settings for details.",
@@ -766,9 +766,24 @@ describe("buildSystemPrompt", () => {
     const { buildSystemPrompt: bsp } = await import("../src/prompt-builder");
     const context = { systemPrompt: "Base.", messages: [] } as unknown as any;
     const result = bsp(context, "/some/project");
-    expect(result).toContain("~/.claude");
-    expect(result).toContain(".claude/settings");
-    expect(result).not.toContain(".pi/");
+    expect(result).toContain("~/.pi/config");
+    expect(result).toContain(".pi/settings");
+    expect(result).not.toContain("~/.claude");
+    expect(result).not.toContain(".claude/settings");
+  });
+
+  it("preserves pi-managed superpowers skill paths", async () => {
+    vi.doMock("node:fs", () => ({
+      existsSync: (path: string) => path.endsWith("AGENTS.md"),
+      readFileSync: () =>
+        "Use /Users/me/project/.pi/git/github.com/obra/superpowers/skills/using-superpowers/SKILL.md",
+    }));
+
+    const { buildSystemPrompt: bsp } = await import("../src/prompt-builder");
+    const context = { systemPrompt: "Base.", messages: [] } as unknown as any;
+    const result = bsp(context, "/some/project");
+    expect(result).toContain(".pi/git/github.com/obra/superpowers");
+    expect(result).not.toContain(".claude/git/github.com/obra/superpowers");
   });
 
   it("returns empty string when no systemPrompt and no AGENTS.md", async () => {
@@ -850,7 +865,7 @@ describe("buildSystemPrompt", () => {
     expect(result).toContain("Base.");
   });
 
-  it("sanitizes AGENTS.md with special regex characters", async () => {
+  it("preserves AGENTS.md paths with special regex characters", async () => {
     vi.doMock("node:fs", () => ({
       existsSync: (path: string) => path.endsWith("AGENTS.md"),
       readFileSync: () =>
@@ -863,9 +878,10 @@ describe("buildSystemPrompt", () => {
       messages: [],
     } as unknown as any;
     const result = bsp(context, "/some/project");
-    expect(result).toContain("~/.claude/settings.json");
-    expect(result).toContain(".claude/rules/*.md");
-    expect(result).not.toContain(".pi/");
+    expect(result).toContain("~/.pi/settings.json");
+    expect(result).toContain(".pi/rules/*.md");
+    expect(result).not.toContain("~/.claude/settings.json");
+    expect(result).not.toContain(".claude/rules/*.md");
   });
 
   it("handles readFileSync error gracefully (skip silently)", async () => {

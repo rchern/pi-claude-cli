@@ -351,7 +351,6 @@ function findFinalUserMessageIndex(messages: any[]): number {
 /**
  * Builds the system prompt from the context's systemPrompt field,
  * appending AGENTS.md content if found (walking up from cwd, then global fallback).
- * Sanitizes .pi references to .claude for Claude Code compatibility.
  */
 export function buildSystemPrompt(
   context: { systemPrompt?: string; messages: any[] },
@@ -368,8 +367,7 @@ export function buildSystemPrompt(
   if (agentsPath) {
     try {
       const content = readFileSync(agentsPath, "utf-8");
-      const sanitized = sanitizeAgentsContent(content);
-      parts.push(sanitized);
+      parts.push(content);
     } catch {
       // If we can't read it, skip silently
     }
@@ -496,19 +494,4 @@ function resolveAgentsMdPath(cwd: string): string | undefined {
   if (existsSync(globalPath)) return globalPath;
 
   return undefined;
-}
-
-/**
- * Sanitize .pi references to .claude in AGENTS.md content
- * for Claude Code compatibility.
- */
-function sanitizeAgentsContent(content: string): string {
-  let sanitized = content;
-  // ~/.pi -> ~/.claude
-  sanitized = sanitized.replace(/~\/\.pi\b/gi, "~/.claude");
-  // .pi/ -> .claude/ (at word boundary or after whitespace/quotes)
-  sanitized = sanitized.replace(/(^|[\s'"`])\.pi\//g, "$1.claude/");
-  // Remaining standalone .pi references
-  sanitized = sanitized.replace(/\b\.pi\b/gi, ".claude");
-  return sanitized;
 }
