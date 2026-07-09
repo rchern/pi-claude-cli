@@ -13,6 +13,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ChildProcess } from "node:child_process";
 
+function isTruthyEnv(name: string): boolean {
+  const value = process.env[name]?.toLowerCase();
+  return value === "1" || value === "true" || value === "yes" || value === "on";
+}
+
 /**
  * Spawn a Claude CLI subprocess with all required flags for stream-json communication.
  *
@@ -47,6 +52,20 @@ export function spawnClaude(
     "stdio",
   ];
 
+  const settingSources = process.env.PI_CLAUDE_CLI_SETTING_SOURCES;
+  if (settingSources !== undefined) {
+    args.push("--setting-sources", settingSources);
+  }
+
+  const tools = process.env.PI_CLAUDE_CLI_TOOLS;
+  if (tools !== undefined) {
+    args.push("--tools", tools);
+  }
+
+  if (isTruthyEnv("PI_CLAUDE_CLI_DISABLE_SLASH_COMMANDS")) {
+    args.push("--disable-slash-commands");
+  }
+
   if (options?.resumeSessionId) {
     // Resume an existing session — CLI loads prior conversation from disk
     args.push("--resume", options.resumeSessionId);
@@ -74,9 +93,15 @@ export function spawnClaude(
     args.push("--mcp-config", options.mcpConfigPath);
   }
 
+  const env = { ...process.env };
+  if (isTruthyEnv("PI_CLAUDE_CLI_DISABLE_AUTO_MEMORY")) {
+    env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
+  }
+
   const proc = spawn("claude", args, {
     stdio: ["pipe", "pipe", "pipe"],
     cwd: options?.cwd ?? process.cwd(),
+    env,
   });
 
   return proc as ChildProcess;

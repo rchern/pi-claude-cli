@@ -380,6 +380,76 @@ describe("CLI flags", () => {
   });
 });
 
+describe("Claude CLI context control env vars", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env.PI_CLAUDE_CLI_SETTING_SOURCES;
+    delete process.env.PI_CLAUDE_CLI_TOOLS;
+    delete process.env.PI_CLAUDE_CLI_DISABLE_SLASH_COMMANDS;
+    delete process.env.PI_CLAUDE_CLI_DISABLE_AUTO_MEMORY;
+    delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+  });
+
+  afterEach(() => {
+    delete process.env.PI_CLAUDE_CLI_SETTING_SOURCES;
+    delete process.env.PI_CLAUDE_CLI_TOOLS;
+    delete process.env.PI_CLAUDE_CLI_DISABLE_SLASH_COMMANDS;
+    delete process.env.PI_CLAUDE_CLI_DISABLE_AUTO_MEMORY;
+    delete process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY;
+  });
+
+  it("does not add context control flags by default", () => {
+    spawnClaude("claude-sonnet-4-5-20250929");
+    const args = (spawn as any).mock.calls[0][1] as string[];
+    const options = (spawn as any).mock.calls[0][2];
+
+    expect(args).not.toContain("--setting-sources");
+    expect(args).not.toContain("--tools");
+    expect(args).not.toContain("--disable-slash-commands");
+    expect(options.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBeUndefined();
+  });
+
+  it("passes PI_CLAUDE_CLI_SETTING_SOURCES through to --setting-sources", () => {
+    process.env.PI_CLAUDE_CLI_SETTING_SOURCES = "";
+
+    spawnClaude("claude-sonnet-4-5-20250929");
+    const args = (spawn as any).mock.calls[0][1] as string[];
+
+    expect(args).toContain("--setting-sources");
+    const idx = args.indexOf("--setting-sources");
+    expect(args[idx + 1]).toBe("");
+  });
+
+  it("passes PI_CLAUDE_CLI_TOOLS through to --tools", () => {
+    process.env.PI_CLAUDE_CLI_TOOLS = "Read,Write,Edit,Bash,Grep,Glob";
+
+    spawnClaude("claude-sonnet-4-5-20250929");
+    const args = (spawn as any).mock.calls[0][1] as string[];
+
+    expect(args).toContain("--tools");
+    const idx = args.indexOf("--tools");
+    expect(args[idx + 1]).toBe("Read,Write,Edit,Bash,Grep,Glob");
+  });
+
+  it("adds --disable-slash-commands for truthy PI_CLAUDE_CLI_DISABLE_SLASH_COMMANDS", () => {
+    process.env.PI_CLAUDE_CLI_DISABLE_SLASH_COMMANDS = "true";
+
+    spawnClaude("claude-sonnet-4-5-20250929");
+    const args = (spawn as any).mock.calls[0][1] as string[];
+
+    expect(args).toContain("--disable-slash-commands");
+  });
+
+  it("sets CLAUDE_CODE_DISABLE_AUTO_MEMORY for truthy PI_CLAUDE_CLI_DISABLE_AUTO_MEMORY", () => {
+    process.env.PI_CLAUDE_CLI_DISABLE_AUTO_MEMORY = "1";
+
+    spawnClaude("claude-sonnet-4-5-20250929");
+    const options = (spawn as any).mock.calls[0][2];
+
+    expect(options.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+  });
+});
+
 describe("mcp-config flag", () => {
   beforeEach(() => {
     vi.clearAllMocks();

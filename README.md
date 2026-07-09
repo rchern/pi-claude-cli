@@ -35,6 +35,27 @@ Then select a Claude model via `/model` in the interactive UI. All Claude models
 - Cross-platform subprocess management (Windows, macOS, Linux)
 - Inactivity timeout and process registry for cleanup
 
+## Claude CLI context controls
+
+By default, pi-claude-cli preserves Claude Code's normal context loading behavior. Advanced users can reduce duplicated context by setting environment variables before starting pi:
+
+| Variable                               | Effect                                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `PI_CLAUDE_CLI_SETTING_SOURCES`        | Passed to `claude --setting-sources`. Set to an empty string to skip user/project/local settings and CLAUDE.md auto-discovery. |
+| `PI_CLAUDE_CLI_TOOLS`                  | Passed to `claude --tools`, for example `Read,Write,Edit,Bash,Grep,Glob`.                                                      |
+| `PI_CLAUDE_CLI_DISABLE_SLASH_COMMANDS` | When truthy (`1`, `true`, `yes`, `on`), passes `--disable-slash-commands`.                                                     |
+| `PI_CLAUDE_CLI_DISABLE_AUTO_MEMORY`    | When truthy, sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` for the Claude subprocess.                                               |
+
+Example:
+
+```sh
+PI_CLAUDE_CLI_SETTING_SOURCES= \
+PI_CLAUDE_CLI_TOOLS=Read,Write,Edit,Bash,Grep,Glob \
+PI_CLAUDE_CLI_DISABLE_SLASH_COMMANDS=1 \
+PI_CLAUDE_CLI_DISABLE_AUTO_MEMORY=1 \
+pi
+```
+
 ## License
 
 MIT
