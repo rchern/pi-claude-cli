@@ -31,7 +31,7 @@ Then select a Claude model via `/model` in the interactive UI. All Claude models
 - Exposes custom pi tools to Claude via MCP (schema-only, no execution)
 - Break-early pattern prevents Claude CLI from auto-executing tools
 - Session resume via `--resume` eliminates history replay on follow-up turns
-- Configurable thinking effort with elevated budgets for Opus models
+- Configurable thinking effort across the full ladder (low to max) for all models, with elevated mapping for Opus. Selecting xhigh/max in pi's thinking selector requires a pi version that honors `thinkingLevelMap` (0.80+); on older runtimes the selector keeps its previous behavior.
 - Cross-platform subprocess management (Windows, macOS, Linux)
 - Inactivity timeout and process registry for cleanup
 
