@@ -35,6 +35,23 @@ Then select a Claude model via `/model` in the interactive UI. All Claude models
 - Cross-platform subprocess management (Windows, macOS, Linux)
 - Inactivity timeout and process registry for cleanup
 
+## Configuration
+
+Pi forwards global `thinkingBudgets` (per-level token counts) to every provider.
+Because the Claude CLI only accepts `--effort` levels and not token budgets,
+`pi-claude-cli` cannot honor custom budgets — it maps them to the closest
+`--effort` level and logs a one-time `console.warn` the first time they are seen.
+
+If the warning is unwanted (for example, when `thinkingBudgets` is set globally
+for other providers), set the environment variable to silence it:
+
+```sh
+export PI_CLAUDE_CLI_SILENCE_THINKING_BUDGET_WARN=1
+```
+
+This only affects the informational warning; effort mapping continues to work
+unchanged.
+
 ## License
 
 MIT
