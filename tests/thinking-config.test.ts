@@ -1,5 +1,9 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { mapThinkingEffort, isOpusModel } from "../src/thinking-config";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
+import {
+  mapThinkingEffort,
+  isOpusModel,
+  _resetThinkingBudgetsWarnStateForTests,
+} from "../src/thinking-config";
 import type { ThinkingBudgets } from "@mariozechner/pi-ai";
 
 describe("isOpusModel", () => {
@@ -84,7 +88,13 @@ describe("mapThinkingEffort", () => {
   });
 
   describe("thinkingBudgets warning", () => {
+    beforeEach(() => {
+      _resetThinkingBudgetsWarnStateForTests();
+    });
+
     afterEach(() => {
+      _resetThinkingBudgetsWarnStateForTests();
+      delete process.env.PI_CLAUDE_CLI_SILENCE_THINKING_BUDGET_WARN;
       vi.restoreAllMocks();
     });
 
@@ -98,6 +108,29 @@ describe("mapThinkingEffort", () => {
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining("thinkingBudgets are not supported"),
       );
+    });
+
+    it("warns at most once per process (not on every turn)", () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const budgets: ThinkingBudgets = { high: 50000 };
+      const model = "claude-sonnet-4-5";
+
+      mapThinkingEffort("high", model, budgets);
+      mapThinkingEffort("high", model, budgets);
+      mapThinkingEffort("high", model, budgets);
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not warn when PI_CLAUDE_CLI_SILENCE_THINKING_BUDGET_WARN is set", () => {
+      process.env.PI_CLAUDE_CLI_SILENCE_THINKING_BUDGET_WARN = "1";
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const budgets: ThinkingBudgets = { high: 50000 };
+
+      mapThinkingEffort("high", "claude-sonnet-4-5", budgets);
+      mapThinkingEffort("high", "claude-sonnet-4-5", budgets);
+
+      expect(warnSpy).not.toHaveBeenCalled();
     });
 
     it("does not warn when thinkingBudgets is undefined", () => {
