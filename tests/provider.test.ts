@@ -71,6 +71,7 @@ vi.mock("@mariozechner/pi-ai", () => ({
 
 import spawn from "cross-spawn";
 import { streamViaCli } from "../src/provider";
+import { clearSessionRegistry } from "../src/session-registry";
 
 describe("provider registration (default export)", () => {
   it("registers provider with ID pi-claude-cli", async () => {
@@ -125,6 +126,7 @@ describe("streamViaCli", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
+    clearSessionRegistry();
   });
 
   afterEach(() => {
@@ -1787,7 +1789,35 @@ describe("streamViaCli", () => {
   });
 
   describe("session resume via options.sessionId", () => {
-    it("passes --resume when sessionId option is provided on subsequent turn", async () => {
+    /** Run one turn to completion so the CLI session ID gets registered. */
+    async function runTurn(
+      model: any,
+      context: any,
+      options: any,
+      claudeSessionId?: string,
+    ) {
+      const callIndex = (spawn as any).mock.calls.length;
+      streamViaCli(model, context, options);
+      await vi.advanceTimersByTimeAsync(0);
+
+      const proc = (spawn as any).mock.results[callIndex].value;
+      if (claudeSessionId) {
+        proc.stdout.write(
+          JSON.stringify({
+            type: "result",
+            subtype: "success",
+            session_id: claudeSessionId,
+          }) + "\n",
+        );
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      proc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
+
+      return (spawn as any).mock.calls[callIndex][1] as string[];
+    }
+
+    it("never passes pi's session ID to --resume", async () => {
       const model = mockModels[0] as any;
       const context = {
         messages: [
@@ -1797,74 +1827,113 @@ describe("streamViaCli", () => {
         ],
       };
 
-      streamViaCli(model, context, { sessionId: "sess-abc-123" } as any);
-      await vi.advanceTimersByTimeAsync(0);
+      const args = await runTurn(model, context, {
+        sessionId: "pi-sess-abc-123",
+      } as any);
 
-      const args = (spawn as any).mock.calls[0][1] as string[];
+      expect(args).not.toContain("--resume");
+      expect(args).not.toContain("pi-sess-abc-123");
+    });
+
+    it("resumes the CLI session ID reported by a previous turn", async () => {
+      const model = mockModels[0] as any;
+
+      await runTurn(
+        model,
+        { messages: [{ role: "user", content: "Hello" }] },
+        { sessionId: "pi-sess-1" } as any,
+        "cli-sess-xyz",
+      );
+
+      const args = await runTurn(
+        model,
+        {
+          messages: [
+            { role: "user", content: "Hello" },
+            { role: "assistant", content: "Hi" },
+            { role: "user", content: "Follow-up" },
+          ],
+        },
+        { sessionId: "pi-sess-1" } as any,
+      );
+
       expect(args).toContain("--resume");
-      const idx = args.indexOf("--resume");
-      expect(args[idx + 1]).toBe("sess-abc-123");
-
-      // Clean up
-      const proc = (spawn as any).mock.results[0].value;
-      proc.stdout.end();
-      await vi.advanceTimersByTimeAsync(100);
+      expect(args[args.indexOf("--resume") + 1]).toBe("cli-sess-xyz");
     });
 
-    it("passes --session-id on first turn when sessionId provided", async () => {
+    it("does not resume a CLI session belonging to a different pi session", async () => {
+      const model = mockModels[0] as any;
+
+      await runTurn(
+        model,
+        { messages: [{ role: "user", content: "Hello" }] },
+        { sessionId: "pi-sess-1" } as any,
+        "cli-sess-xyz",
+      );
+
+      const args = await runTurn(
+        model,
+        {
+          messages: [
+            { role: "user", content: "Hello" },
+            { role: "assistant", content: "Hi" },
+            { role: "user", content: "Follow-up" },
+          ],
+        },
+        { sessionId: "pi-sess-2" } as any,
+      );
+
+      expect(args).not.toContain("--resume");
+    });
+
+    it("never passes --session-id", async () => {
       const model = mockModels[0] as any;
       const context = {
         messages: [{ role: "user", content: "Hello" }],
       };
 
-      streamViaCli(model, context, { sessionId: "sess-new" } as any);
-      await vi.advanceTimersByTimeAsync(0);
+      const args = await runTurn(model, context, {
+        sessionId: "pi-sess-new",
+      } as any);
 
-      const args = (spawn as any).mock.calls[0][1] as string[];
-      expect(args).not.toContain("--resume");
-      expect(args).toContain("--session-id");
-      const idx = args.indexOf("--session-id");
-      expect(args[idx + 1]).toBe("sess-new");
-
-      // Clean up
-      const proc = (spawn as any).mock.results[0].value;
-      proc.stdout.end();
-      await vi.advanceTimersByTimeAsync(100);
-    });
-
-    it("does not pass --resume or --session-id when no sessionId option", async () => {
-      const model = mockModels[0] as any;
-      const context = {
-        messages: [{ role: "user", content: "Hello" }],
-      };
-
-      streamViaCli(model, context);
-      await vi.advanceTimersByTimeAsync(0);
-
-      const args = (spawn as any).mock.calls[0][1] as string[];
-      expect(args).not.toContain("--resume");
       expect(args).not.toContain("--session-id");
-
-      // Clean up
-      const proc = (spawn as any).mock.results[0].value;
-      proc.stdout.end();
-      await vi.advanceTimersByTimeAsync(100);
     });
 
-    it("uses buildResumePrompt when sessionId is provided (sends only new content)", async () => {
+    it("does not pass --resume when no sessionId option", async () => {
       const model = mockModels[0] as any;
       const context = {
-        messages: [
-          { role: "user", content: "first message" },
-          { role: "assistant", content: "response" },
-          { role: "user", content: "follow-up" },
-        ],
+        messages: [{ role: "user", content: "Hello" }],
       };
 
-      streamViaCli(model, context, { sessionId: "sess-resume" } as any);
+      const args = await runTurn(model, context, undefined);
+
+      expect(args).not.toContain("--resume");
+    });
+
+    it("uses buildResumePrompt when resuming (sends only new content)", async () => {
+      const model = mockModels[0] as any;
+
+      await runTurn(
+        model,
+        { messages: [{ role: "user", content: "first message" }] },
+        { sessionId: "pi-sess-resume" } as any,
+        "cli-sess-resume",
+      );
+
+      streamViaCli(
+        model,
+        {
+          messages: [
+            { role: "user", content: "first message" },
+            { role: "assistant", content: "response" },
+            { role: "user", content: "follow-up" },
+          ],
+        },
+        { sessionId: "pi-sess-resume" } as any,
+      );
       await vi.advanceTimersByTimeAsync(0);
 
-      const proc = (spawn as any).mock.results[0].value;
+      const proc = (spawn as any).mock.results[1].value;
       const written = proc.stdin.write.mock.calls[0][0] as string;
       const parsed = JSON.parse(written.trim());
       // Should only contain the latest user message, not full history
@@ -1877,26 +1946,140 @@ describe("streamViaCli", () => {
 
     it("does not pass system prompt when resuming", async () => {
       const model = mockModels[0] as any;
-      const context = {
+
+      await runTurn(
+        model,
+        { messages: [{ role: "user", content: "Hello" }] },
+        { sessionId: "pi-sess-resume" } as any,
+        "cli-sess-resume",
+      );
+
+      const args = await runTurn(
+        model,
+        {
+          messages: [
+            { role: "user", content: "Hello" },
+            { role: "assistant", content: "Hi" },
+            { role: "user", content: "follow-up" },
+          ],
+          systemPrompt: "Be helpful",
+        },
+        { sessionId: "pi-sess-resume" } as any,
+      );
+
+      expect(args).toContain("--resume");
+      expect(args).not.toContain("--append-system-prompt");
+    });
+
+    it("starts a fresh CLI session after the conversation is reported missing", async () => {
+      const model = mockModels[0] as any;
+
+      await runTurn(
+        model,
+        { messages: [{ role: "user", content: "Hello" }] },
+        { sessionId: "pi-sess-stale" } as any,
+        "cli-sess-gone",
+      );
+
+      const followUp = {
         messages: [
           { role: "user", content: "Hello" },
           { role: "assistant", content: "Hi" },
           { role: "user", content: "follow-up" },
         ],
-        systemPrompt: "Be helpful",
       };
 
-      streamViaCli(model, context, { sessionId: "sess-resume" } as any);
+      streamViaCli(model, followUp, { sessionId: "pi-sess-stale" } as any);
       await vi.advanceTimersByTimeAsync(0);
 
-      const args = (spawn as any).mock.calls[0][1] as string[];
-      expect(args).toContain("--resume");
-      expect(args).not.toContain("--append-system-prompt");
+      const staleProc = (spawn as any).mock.results[1].value;
+      expect((spawn as any).mock.calls[1][1]).toContain("--resume");
 
-      // Clean up
+      staleProc.stdout.write(
+        JSON.stringify({
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          session_id: "cli-sess-gone",
+          errors: ["No conversation found with session ID: cli-sess-gone"],
+        }) + "\n",
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      staleProc.stdout.end();
+      await vi.advanceTimersByTimeAsync(100);
+
+      const args = await runTurn(model, followUp, {
+        sessionId: "pi-sess-stale",
+      } as any);
+
+      expect(args).not.toContain("--resume");
+    });
+  });
+
+  describe("CLI result errors", () => {
+    /** Drive one turn and return the events pi received. */
+    async function runFailingTurn(resultMessage: Record<string, unknown>) {
+      const model = mockModels[0] as any;
+      streamViaCli(model, { messages: [{ role: "user", content: "hi" }] });
+      await vi.advanceTimersByTimeAsync(0);
+
       const proc = (spawn as any).mock.results[0].value;
+      proc.stdout.write(JSON.stringify(resultMessage) + "\n");
+      await vi.advanceTimersByTimeAsync(0);
       proc.stdout.end();
       await vi.advanceTimersByTimeAsync(100);
+
+      const mockStream = MockAssistantMessageEventStream.mock.instances[0];
+      return mockStream._events.find((e: any) => e.type === "done");
+    }
+
+    it("surfaces error_during_execution instead of an empty message", async () => {
+      const doneEvent = await runFailingTurn({
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["No conversation found with session ID: abc"],
+      });
+
+      expect(doneEvent).toBeDefined();
+      expect(doneEvent.message.content).toHaveLength(1);
+      expect(doneEvent.message.content[0].text).toContain(
+        "No conversation found with session ID: abc",
+      );
+    });
+
+    it("surfaces a bare error subtype", async () => {
+      const doneEvent = await runFailingTurn({
+        type: "result",
+        subtype: "error",
+        error: "boom",
+      });
+
+      expect(doneEvent.message.content[0].text).toContain("boom");
+    });
+
+    it("falls back to the subtype when no detail is provided", async () => {
+      const doneEvent = await runFailingTurn({
+        type: "result",
+        subtype: "error_max_turns",
+      });
+
+      expect(doneEvent.message.content[0].text).toContain("error_max_turns");
+    });
+
+    it("does not report an error for a successful result", async () => {
+      const doneEvent = await runFailingTurn({
+        type: "result",
+        subtype: "success",
+        result: "ok",
+      });
+
+      expect(doneEvent).toBeDefined();
+      expect(
+        (doneEvent.message.content ?? []).some((block: any) =>
+          block.text?.startsWith("Error:"),
+        ),
+      ).toBe(false);
     });
   });
 });
