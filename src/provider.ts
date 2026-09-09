@@ -39,6 +39,11 @@ import { createEventBridge } from "./event-bridge.js";
 import { handleControlRequest } from "./control-handler.js";
 import { mapThinkingEffort } from "./thinking-config.js";
 import { isPiKnownClaudeTool } from "./tool-mapping.js";
+import {
+  getClaudeSessionId,
+  rememberClaudeSessionId,
+  forgetClaudeSessionId,
+} from "./session-registry.js";
 /** Inactivity timeout: kill subprocess if no stdout for 180 seconds (3 minutes). */
 const INACTIVITY_TIMEOUT_MS = 180_000;
 
@@ -81,12 +86,14 @@ export function streamViaCli(
     try {
       const cwd = options?.cwd ?? process.cwd();
 
-      // Resume if pi provides a session ID AND this isn't the first turn.
-      // Pi passes sessionId on every call (including first), but we can only
-      // --resume a CLI session that already exists on disk from a prior turn.
+      // Resume only a CLI session this provider actually opened. Pi's session
+      // ID is not a CLI session ID, so it can never be passed to --resume:
+      // doing so fails outright whenever the CLI has no session under that ID,
+      // e.g. after switching to a Claude model mid-conversation.
+      const piSessionId = options?.sessionId;
       const resumeSessionId =
-        options?.sessionId && context.messages.length > 1
-          ? options.sessionId
+        context.messages.length > 1
+          ? getClaudeSessionId(piSessionId)
           : undefined;
 
       // Build prompt: if resuming, only send the latest user turn;
@@ -112,7 +119,6 @@ export function streamViaCli(
         effort,
         mcpConfigPath: options?.mcpConfigPath,
         resumeSessionId,
-        newSessionId: !resumeSessionId ? options?.sessionId : undefined,
       });
       const getStderr = captureStderr(proc);
 
@@ -232,6 +238,13 @@ export function streamViaCli(
         const msg = parseLine(line);
         if (!msg) return;
 
+        // The CLI stamps its own session ID on every message; record it so the
+        // next turn can --resume instead of replaying the whole conversation.
+        const reportedSessionId = (msg as any).session_id;
+        if (reportedSessionId) {
+          rememberClaudeSessionId(piSessionId, reportedSessionId);
+        }
+
         if (msg.type === "stream_event") {
           // Only forward top-level events to pi's event bridge.
           // Sub-agent events (parent_tool_use_id !== null) are internal to the CLI.
@@ -271,8 +284,23 @@ export function streamViaCli(
         } else if (msg.type === "control_request") {
           handleControlRequest(msg, proc!.stdin!);
         } else if (msg.type === "result") {
-          if (msg.subtype === "error") {
-            endStreamWithError(msg.error ?? "Unknown error from Claude CLI");
+          // The CLI reports failures with subtypes beyond a bare "error"
+          // (e.g. "error_during_execution"), so treat anything that isn't a
+          // success as a failure. Missing this used to surface as an empty
+          // assistant message with no explanation.
+          if (msg.is_error === true || msg.subtype !== "success") {
+            const detail =
+              msg.error ??
+              msg.errors?.join("; ") ??
+              `Claude CLI reported ${msg.subtype}`;
+
+            // A stale mapping (session pruned, or never flushed to disk) can
+            // only be recovered by starting a fresh CLI session next turn.
+            if (resumeSessionId && /no conversation found/i.test(detail)) {
+              forgetClaudeSessionId(piSessionId);
+            }
+
+            endStreamWithError(detail);
           }
           // For both success and error: clean up the subprocess
           clearTimeout(inactivityTimer);

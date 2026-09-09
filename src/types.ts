@@ -9,9 +9,11 @@ export interface ClaudeStreamEventMessage {
 
 export interface ClaudeResultMessage {
   type: "result";
-  subtype: "success" | "error";
+  subtype: string;
   result?: string;
   error?: string;
+  is_error?: boolean;
+  errors?: string[];
   session_id?: string;
 }
 

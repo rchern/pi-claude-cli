@@ -30,7 +30,6 @@ export function spawnClaude(
     effort?: string;
     mcpConfigPath?: string;
     resumeSessionId?: string;
-    newSessionId?: string;
   },
 ): ChildProcess {
   const args = [
@@ -48,11 +47,10 @@ export function spawnClaude(
   ];
 
   if (options?.resumeSessionId) {
-    // Resume an existing session — CLI loads prior conversation from disk
+    // Resume an existing session — CLI loads prior conversation from disk.
+    // Otherwise let the CLI mint its own session ID; it reports it back on
+    // every NDJSON message and the session registry records it for reuse.
     args.push("--resume", options.resumeSessionId);
-  } else if (options?.newSessionId) {
-    // First turn: create session with this ID so subsequent turns can --resume it
-    args.push("--session-id", options.newSessionId);
   }
 
   if (systemPrompt) {
